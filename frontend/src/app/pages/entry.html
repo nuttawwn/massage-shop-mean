@@ -1,0 +1,142 @@
+<div class="page-head">
+  <div>
+    <h1>บันทึกรายการ</h1>
+    <div class="sub">{{ date() | date: 'EEEEที่ d MMMM y' }}</div>
+  </div>
+  <div class="kpis kpi3">
+    <div class="kpi"><div class="k">ยอดรวม</div><div class="v">{{ totals().total | number }} ฿</div></div>
+    <div class="kpi"><div class="k">เงินสด / บัตร+QR</div><div class="v">{{ totals().cash | number }} / {{ totals().other | number }}</div></div>
+    <div class="kpi"><div class="k">ลูกค้า</div><div class="v">{{ totals().customers }}</div></div>
+  </div>
+</div>
+
+<div class="row">
+  <form class="card stack form" (ngSubmit)="save()">
+    <h2>รายการใหม่</h2>
+
+    <div>
+      <span class="label" id="room-l">ห้อง</span>
+      <div class="room-grid" role="group" aria-labelledby="room-l">
+        @for (r of activeRooms(); track r._id) {
+          @let busy = busyRooms().get(r._id);
+          <button type="button" class="chip" [attr.aria-pressed]="roomId() === r._id" [disabled]="!!busy"
+                  [title]="busy ? 'มีลูกค้าถึง ' + busy.timeOut : r.name" (click)="roomId.set(r._id)">
+            {{ r.name.replace('Room', '') }}
+          </button>
+        }
+      </div>
+    </div>
+
+    <div>
+      <span class="label" id="staff-l">พนักงาน</span>
+      <div class="chips" role="group" aria-labelledby="staff-l">
+        @for (s of activeStaff(); track s._id) {
+          <button type="button" class="chip" [attr.aria-pressed]="staffId() === s._id" (click)="staffId.set(s._id)">
+            #{{ s.code }}{{ s.nickname ? ' ' + s.nickname : '' }}
+          </button>
+        }
+      </div>
+    </div>
+
+    <div>
+      <span class="label" id="type-l">ประเภท</span>
+      <div class="chips" role="group" aria-labelledby="type-l">
+        @for (t of types(); track t) {
+          <button type="button" class="chip" [attr.aria-pressed]="type() === t" (click)="pickType(t)">{{ t }}</button>
+        }
+      </div>
+    </div>
+
+    <div class="two">
+      <div>
+        <span class="label" id="hours-l">ชั่วโมง</span>
+        <div class="chips" role="group" aria-labelledby="hours-l">
+          @for (h of hoursOptions(); track h) {
+            <button type="button" class="chip" [attr.aria-pressed]="hours() === h" (click)="hours.set(h)">{{ h }} ชม</button>
+          }
+        </div>
+      </div>
+      <div>
+        <label class="label" for="tin">เวลาเข้า → ออก</label>
+        <input id="tin" class="input" type="time" name="timeIn" [ngModel]="timeIn()" (ngModelChange)="timeIn.set($event)" />
+        <span class="sub"> → {{ timeOut() }}</span>
+      </div>
+    </div>
+
+    <div>
+      <span class="label" id="pay-l">ชำระเงิน</span>
+      <div class="chips" role="group" aria-labelledby="pay-l">
+        @for (p of payments; track p) {
+          <button type="button" class="chip" [attr.aria-pressed]="payment() === p" (click)="payment.set(p)">{{ payLabel[p] }}</button>
+        }
+      </div>
+    </div>
+
+    <div>
+      <label class="label" for="note">หมายเหตุ (ถ้ามี)</label>
+      <input id="note" class="input" style="width: 100%" name="note" [ngModel]="note()" (ngModelChange)="note.set($event)" />
+    </div>
+
+    @if (error()) {
+      <div class="alert error" role="alert">{{ error() }}</div>
+    }
+    @if (message()) {
+      <div class="alert ok" role="status">{{ message() }}</div>
+    }
+
+    <div class="total">
+      <div>
+        <div class="sub">ราคา (ตั้งจากประเภท + ชั่วโมง)</div>
+        <div class="price">{{ service()?.price ?? 0 | number }} ฿</div>
+        <div class="sub">ค่าคอม{{ selectedStaff() ? ' #' + selectedStaff()!.code : '' }}: <b>{{ commission() | number }} ฿</b></div>
+      </div>
+      <button class="btn" type="submit" [disabled]="!canSave() || saving()">บันทึก</button>
+    </div>
+  </form>
+
+  <section class="card list">
+    <div class="page-head" style="margin-bottom: 12px">
+      <h2>รายการวันนี้</h2>
+      <span class="sub">{{ live().length }} รายการ</span>
+    </div>
+    @if (list().length === 0) {
+      <div class="empty">ยังไม่มีรายการ</div>
+    } @else {
+      <div class="table-wrap">
+        <table class="t compact">
+          <thead>
+            <tr>
+              <th scope="col">เวลา</th><th scope="col">ห้อง</th><th scope="col">พนง.</th><th scope="col">ประเภท</th>
+              <th scope="col" class="num">ยอด</th><th scope="col">ชำระ</th><th scope="col"><span class="visually-hidden">จัดการ</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (t of list(); track t._id) {
+              <tr [class.voided]="t.voidedAt">
+                <td>{{ t.timeIn ?? '–' }}–{{ t.timeOut ?? '–' }}</td>
+                <td>{{ t.roomName }}</td>
+                <td>{{ t.staffCode }}</td>
+                <td>{{ t.serviceType }} {{ t.hours }}ชม</td>
+                <td class="num">{{ t.amount | number }}</td>
+                <td>{{ payLabel[t.payment] }}</td>
+                <td>
+                  @if (t.voidedAt) {
+                    <span class="sub" style="text-decoration: none">ยกเลิก: {{ t.voidReason }}</span>
+                  } @else if (voidingId() === t._id) {
+                    <span class="void-box">
+                      <input class="input" aria-label="เหตุผลที่ยกเลิก" placeholder="เหตุผล" [ngModel]="voidReason()" (ngModelChange)="voidReason.set($event)" />
+                      <button type="button" class="btn small" [disabled]="!voidReason().trim()" (click)="confirmVoid(t)">ยืนยัน</button>
+                      <button type="button" class="link" (click)="voidingId.set(null)">ไม่</button>
+                    </span>
+                  } @else {
+                    <button type="button" class="link" (click)="voidingId.set(t._id); voidReason.set('')">ยกเลิก</button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+</div>
